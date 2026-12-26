@@ -77,6 +77,21 @@ function scaleIngredient(text: string, factor: number): string {
 
 const isManual = (r: Recipe) => r.url.startsWith('manual:')
 
+// Applies the @media print rules on screen just long enough to measure the card.
+// The layout itself stays in @media print: iOS renders the print preview after
+// window.print() returns, so a class toggled around the call can be gone by then.
+function withPrintStyles<T>(measure: () => T): T {
+  const rules = Array.from(document.styleSheets)
+    .flatMap(sheet => { try { return Array.from(sheet.cssRules) } catch { return [] } })
+    .filter((r): r is CSSMediaRule => r instanceof CSSMediaRule && r.media.mediaText === 'print')
+  rules.forEach(r => { r.media.mediaText = 'all' })
+  try {
+    return measure()
+  } finally {
+    rules.forEach(r => { r.media.mediaText = 'print' })
+  }
+}
+
 interface DetailPanelProps {
   recipe: Recipe
   token: string
@@ -192,21 +207,14 @@ function DetailPanel({ recipe, token, allTags, isNew, onDiscardNew, onClose, onD
   function handlePrint() {
     const panel = panelRef.current
     if (!panel) return
-    document.body.classList.add('printing')
     panel.style.setProperty('--print-scale', '1')
     panel.classList.remove('print-long')
+    const height = withPrintStyles(() => panel.scrollHeight)
     const pageHeightPx = 10.2 * 96 * 0.88
-    const scale = pageHeightPx / panel.scrollHeight
+    const scale = pageHeightPx / height
     if (scale < 0.6) panel.classList.add('print-long')
     panel.style.setProperty('--print-scale', String(Math.max(0.6, Math.min(1, scale))))
-    const done = () => {
-      document.body.classList.remove('printing')
-      window.removeEventListener('afterprint', done)
-      window.removeEventListener('pointerdown', done)
-    }
-    window.addEventListener('afterprint', done)
     window.print()
-    setTimeout(() => window.addEventListener('pointerdown', done), 500)
   }
 
   const date = new Date(recipe.saved_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
